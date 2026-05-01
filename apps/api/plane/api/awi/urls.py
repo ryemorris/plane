@@ -5,8 +5,13 @@
 from django.urls import path
 
 from .discovery import AWIDiscoveryEndpoint, AWIOperationMetadataEndpoint
+from .operations.work_items import (
+    BulkUpdateWorkItemsOperation,
+    CreateWorkItemOperation,
+)
 
 urlpatterns = [
+    # Discovery
     path(
         "awi/discover/",
         AWIDiscoveryEndpoint.as_view(),
@@ -16,5 +21,16 @@ urlpatterns = [
         "awi/discover/<str:operation>/",
         AWIOperationMetadataEndpoint.as_view(),
         name="awi-operation-metadata",
+    ),
+    # Work Item Operations
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/awi/work-items/create",
+        CreateWorkItemOperation.as_view(),
+        name="awi-create-work-item",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/awi/work-items/bulk-update",
+        BulkUpdateWorkItemsOperation.as_view(),
+        name="awi-bulk-update-work-items",
     ),
 ]
