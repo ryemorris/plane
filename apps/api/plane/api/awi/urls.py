@@ -5,6 +5,7 @@
 from django.urls import path
 
 from .discovery import AWIDiscoveryEndpoint, AWIOperationMetadataEndpoint
+from .operations.sprint_planning import SprintStatusOperation
 from .operations.work_items import (
     BulkUpdateWorkItemsOperation,
     CreateWorkItemOperation,
@@ -32,5 +33,11 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/awi/work-items/bulk-update",
         BulkUpdateWorkItemsOperation.as_view(),
         name="awi-bulk-update-work-items",
+    ),
+    # Sprint/Cycle Operations
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/awi/cycles/<uuid:cycle_id>/status",
+        SprintStatusOperation.as_view(),
+        name="awi-sprint-status",
     ),
 ]
