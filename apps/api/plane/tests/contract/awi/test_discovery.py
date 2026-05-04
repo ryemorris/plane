@@ -173,3 +173,35 @@ class TestAWIOperationMetadataEndpoint:
         labels = data["resolved_params"]["label_ids"]["valid_values"]
         assert len(labels) >= 1
         assert labels[0]["name"] == "bug"
+
+    @pytest.mark.django_db
+    def test_sprint_status_resolves_no_params(
+        self, api_key_client, workspace, project_with_states
+    ):
+        response = api_key_client.get(
+            f"/api/v1/awi/discover/sprint_status/"
+            f"?slug={workspace.slug}&project_id={project_with_states.id}"
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()
+        resolved = data["resolved_params"]
+        assert resolved == {}
+
+    @pytest.mark.django_db
+    def test_bulk_update_resolves_only_state(
+        self, api_key_client, workspace, project_with_states
+    ):
+        response = api_key_client.get(
+            f"/api/v1/awi/discover/bulk_update_work_items/"
+            f"?slug={workspace.slug}&project_id={project_with_states.id}"
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()
+        resolved = data["resolved_params"]
+        assert "state_id" not in resolved
+        assert "assignee_ids" not in resolved
+        assert "label_ids" not in resolved
+        assert "cycle_id" not in resolved
+        assert "module_ids" not in resolved

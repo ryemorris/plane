@@ -130,8 +130,6 @@ OPERATIONS = {
                             "type": "enum",
                             "values": PRIORITY_VALUES,
                         },
-                        "assignee_ids": {"type": "array<uuid>"},
-                        "label_ids": {"type": "array<uuid>"},
                         "start_date": {
                             "type": "date",
                             "format": "YYYY-MM-DD",

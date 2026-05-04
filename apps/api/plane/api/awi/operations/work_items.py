@@ -18,12 +18,14 @@ from plane.api.awi.serializers.work_items import (
 from plane.bgtasks.issue_activities_task import issue_activity
 from plane.bgtasks.webhook_task import model_activity
 from plane.db.models import (
+    Cycle,
     CycleIssue,
     Issue,
     IssueAssignee,
     IssueLabel,
     IssueType,
     Label,
+    Module,
     ModuleIssue,
     Project,
     ProjectMember,
@@ -76,11 +78,64 @@ class CreateWorkItemOperation(BaseAWIView):
                     ]
                 )
 
+        cycle_id = data.get("cycle_id")
+        if cycle_id:
+            if not Cycle.objects.filter(
+                pk=cycle_id, project_id=project_id, workspace__slug=slug
+            ).exists():
+                valid_cycles = list(
+                    Cycle.objects.filter(
+                        project_id=project_id, workspace__slug=slug
+                    ).values("id", "name", "start_date", "end_date")
+                )
+                return self.awi_error(
+                    [
+                        self.build_error(
+                            "cycle_id",
+                            "INVALID_VALUE",
+                            f"Cycle '{cycle_id}' does not exist in this project",
+                            valid_values=valid_cycles,
+                        )
+                    ]
+                )
+
+        module_ids_input = data.get("module_ids", [])
+        if module_ids_input:
+            valid_module_pks = set(
+                str(mid) for mid in Module.objects.filter(
+                    pk__in=module_ids_input,
+                    project_id=project_id,
+                    workspace__slug=slug,
+                ).values_list("id", flat=True)
+            )
+            invalid_modules = [
+                str(m) for m in module_ids_input
+                if str(m) not in valid_module_pks
+            ]
+            if invalid_modules:
+                valid_modules = list(
+                    Module.objects.filter(
+                        project_id=project_id, workspace__slug=slug
+                    ).values("id", "name", "status")
+                )
+                return self.awi_error(
+                    [
+                        self.build_error(
+                            "module_ids",
+                            "INVALID_VALUE",
+                            f"Modules not found: {', '.join(invalid_modules)}",
+                            valid_values=valid_modules,
+                        )
+                    ]
+                )
+
         try:
             with transaction.atomic():
-                issue = self._create_issue(request, project, data)
-                cycle_id = self._assign_to_cycle(project, issue, data)
-                module_ids = self._assign_to_modules(project, issue, data)
+                issue, assigned_assignees, assigned_labels = self._create_issue(
+                    request, project, data
+                )
+                assigned_cycle_id = self._assign_to_cycle(project, issue, data)
+                assigned_module_ids = self._assign_to_modules(project, issue, data)
         except IntegrityError:
             return self.awi_error(
                 [self.build_error("issue", "INTEGRITY_ERROR", "The payload is not valid")]
@@ -112,22 +167,14 @@ class CreateWorkItemOperation(BaseAWIView):
             "name": issue.name,
             "state_id": str(issue.state_id),
             "priority": issue.priority,
-            "assignee_ids": list(
-                IssueAssignee.objects.filter(issue=issue).values_list(
-                    "assignee_id", flat=True
-                )
-            ),
-            "label_ids": list(
-                IssueLabel.objects.filter(issue=issue).values_list(
-                    "label_id", flat=True
-                )
-            ),
-            "cycle_id": str(cycle_id) if cycle_id else None,
-            "module_ids": [str(m) for m in module_ids],
+            "assignee_ids": [str(a) for a in assigned_assignees],
+            "label_ids": [str(l) for l in assigned_labels],
+            "cycle_id": str(assigned_cycle_id) if assigned_cycle_id else None,
+            "module_ids": [str(m) for m in assigned_module_ids],
         }
 
         next_actions = []
-        if not cycle_id:
+        if not assigned_cycle_id:
             next_actions.append(
                 self.build_next_action(
                     "add_to_cycle",
@@ -177,14 +224,15 @@ class CreateWorkItemOperation(BaseAWIView):
 
         issue = Issue.objects.create(**issue_kwargs)
 
+        assigned_assignees = []
         assignee_ids = data.get("assignee_ids", [])
         if assignee_ids:
-            valid_members = ProjectMember.objects.filter(
+            valid_members = list(ProjectMember.objects.filter(
                 project_id=project.id,
                 is_active=True,
                 role__gte=15,
                 member_id__in=assignee_ids,
-            ).values_list("member_id", flat=True)
+            ).values_list("member_id", flat=True))
             IssueAssignee.objects.bulk_create(
                 [
                     IssueAssignee(
@@ -200,6 +248,7 @@ class CreateWorkItemOperation(BaseAWIView):
                 batch_size=10,
                 ignore_conflicts=True,
             )
+            assigned_assignees = valid_members
         elif project.default_assignee_id:
             if ProjectMember.objects.filter(
                 member_id=project.default_assignee_id,
@@ -215,12 +264,14 @@ class CreateWorkItemOperation(BaseAWIView):
                     created_by=request.user,
                     updated_by=request.user,
                 )
+                assigned_assignees = [project.default_assignee_id]
 
+        assigned_labels = []
         label_ids = data.get("label_ids", [])
         if label_ids:
-            valid_labels = Label.objects.filter(
+            valid_labels = list(Label.objects.filter(
                 project_id=project.id, id__in=label_ids
-            ).values_list("id", flat=True)
+            ).values_list("id", flat=True))
             IssueLabel.objects.bulk_create(
                 [
                     IssueLabel(
@@ -236,8 +287,9 @@ class CreateWorkItemOperation(BaseAWIView):
                 batch_size=10,
                 ignore_conflicts=True,
             )
+            assigned_labels = valid_labels
 
-        return issue
+        return issue, assigned_assignees, assigned_labels
 
     def _assign_to_cycle(self, project, issue, data):
         cycle_id = data.get("cycle_id")

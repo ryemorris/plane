@@ -60,6 +60,8 @@ class AWIOperationMetadataEndpoint(BaseAPIView):
         slug = request.GET.get("slug")
         project_id = request.GET.get("project_id")
 
+        operation_params = op_meta["toolset"].get("params", {})
+
         if not slug or not project_id:
             return Response(
                 {
@@ -71,7 +73,7 @@ class AWIOperationMetadataEndpoint(BaseAPIView):
                 status=status.HTTP_200_OK,
             )
 
-        resolved = self._resolve_params(slug, project_id)
+        resolved = self._resolve_params(slug, project_id, operation_params)
         return Response(
             {
                 "operation": operation,
@@ -81,48 +83,36 @@ class AWIOperationMetadataEndpoint(BaseAPIView):
             status=status.HTTP_200_OK,
         )
 
-    def _resolve_params(self, slug, project_id):
-        states = State.objects.filter(
-            workspace__slug=slug,
-            project_id=project_id,
-        ).values("id", "name", "group", "color", "default")
+    def _resolve_params(self, slug, project_id, operation_params):
+        resolved = {}
 
-        labels = Label.objects.filter(
-            workspace__slug=slug,
-            project_id=project_id,
-        ).values("id", "name", "color")
+        if "state_id" in operation_params:
+            resolved["state_id"] = {
+                "valid_values": list(
+                    State.objects.filter(
+                        workspace__slug=slug,
+                        project_id=project_id,
+                    ).values("id", "name", "group", "color", "default")
+                ),
+            }
 
-        members = (
-            ProjectMember.objects.filter(
-                workspace__slug=slug,
-                project_id=project_id,
-                is_active=True,
+        if "assignee_ids" in operation_params:
+            members = (
+                ProjectMember.objects.filter(
+                    workspace__slug=slug,
+                    project_id=project_id,
+                    is_active=True,
+                )
+                .select_related("member")
+                .values(
+                    "member__id",
+                    "member__display_name",
+                    "member__first_name",
+                    "member__last_name",
+                    "role",
+                )
             )
-            .select_related("member")
-            .values(
-                "member__id",
-                "member__display_name",
-                "member__first_name",
-                "member__last_name",
-                "role",
-            )
-        )
-
-        cycles = Cycle.objects.filter(
-            workspace__slug=slug,
-            project_id=project_id,
-        ).values("id", "name", "start_date", "end_date")
-
-        modules = Module.objects.filter(
-            workspace__slug=slug,
-            project_id=project_id,
-        ).values("id", "name", "status", "start_date", "target_date")
-
-        return {
-            "state_id": {
-                "valid_values": list(states),
-            },
-            "assignee_ids": {
+            resolved["assignee_ids"] = {
                 "valid_values": [
                     {
                         "id": str(m["member__id"]),
@@ -132,14 +122,36 @@ class AWIOperationMetadataEndpoint(BaseAPIView):
                     }
                     for m in members
                 ],
-            },
-            "label_ids": {
-                "valid_values": list(labels),
-            },
-            "cycle_id": {
-                "valid_values": list(cycles),
-            },
-            "module_ids": {
-                "valid_values": list(modules),
-            },
-        }
+            }
+
+        if "label_ids" in operation_params:
+            resolved["label_ids"] = {
+                "valid_values": list(
+                    Label.objects.filter(
+                        workspace__slug=slug,
+                        project_id=project_id,
+                    ).values("id", "name", "color")
+                ),
+            }
+
+        if "cycle_id" in operation_params:
+            resolved["cycle_id"] = {
+                "valid_values": list(
+                    Cycle.objects.filter(
+                        workspace__slug=slug,
+                        project_id=project_id,
+                    ).values("id", "name", "start_date", "end_date")
+                ),
+            }
+
+        if "module_ids" in operation_params:
+            resolved["module_ids"] = {
+                "valid_values": list(
+                    Module.objects.filter(
+                        workspace__slug=slug,
+                        project_id=project_id,
+                    ).values("id", "name", "status", "start_date", "target_date")
+                ),
+            }
+
+        return resolved

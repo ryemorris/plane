@@ -74,6 +74,14 @@ class TestMetadataRegistry:
         assert params["work_item_ids"]["required"] is True
         assert params["updates"]["required"] is True
 
+    def test_bulk_update_fields_match_serializer(self):
+        meta = get_operation_metadata("bulk_update_work_items")
+        update_fields = set(meta["toolset"]["params"]["updates"]["fields"].keys())
+        assert "assignee_ids" not in update_fields
+        assert "label_ids" not in update_fields
+        assert "state_id" in update_fields
+        assert "priority" in update_fields
+
     def test_sprint_status_is_read_only(self):
         meta = get_operation_metadata("sprint_status")
         assert meta["toolset"]["method"] == "GET"

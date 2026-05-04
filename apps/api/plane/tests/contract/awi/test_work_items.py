@@ -287,6 +287,74 @@ class TestCreateWorkItemOperation:
         assert data["metadata"]["operation_id"].startswith("op_")
         assert "timestamp" in data["metadata"]
 
+    @pytest.mark.django_db
+    def test_create_invalid_cycle_returns_valid_values(
+        self, api_key_client, workspace, project, default_state, cycle
+    ):
+        url = get_create_url(workspace.slug, project.id)
+        response = api_key_client.post(
+            url,
+            {
+                "name": "Bad cycle item",
+                "cycle_id": "00000000-0000-0000-0000-000000000000",
+            },
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        data = response.json()
+        assert data["status"] == "error"
+        error = data["errors"][0]
+        assert error["field"] == "cycle_id"
+        assert error["code"] == "INVALID_VALUE"
+        assert "valid_values" in error
+        assert len(error["valid_values"]) >= 1
+        assert any(c["name"] == "Sprint 1" for c in error["valid_values"])
+
+    @pytest.mark.django_db
+    def test_create_invalid_module_returns_valid_values(
+        self, api_key_client, workspace, project, default_state, module
+    ):
+        url = get_create_url(workspace.slug, project.id)
+        response = api_key_client.post(
+            url,
+            {
+                "name": "Bad module item",
+                "module_ids": ["00000000-0000-0000-0000-000000000000"],
+            },
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        data = response.json()
+        assert data["status"] == "error"
+        error = data["errors"][0]
+        assert error["field"] == "module_ids"
+        assert error["code"] == "INVALID_VALUE"
+        assert "valid_values" in error
+        assert len(error["valid_values"]) >= 1
+
+    @pytest.mark.django_db
+    @patch("plane.api.awi.operations.work_items.issue_activity.delay")
+    @patch("plane.api.awi.operations.work_items.model_activity.delay")
+    def test_create_xss_script_stripped(
+        self, mock_model, mock_activity,
+        api_key_client, workspace, project, default_state
+    ):
+        url = get_create_url(workspace.slug, project.id)
+        response = api_key_client.post(
+            url,
+            {
+                "name": "XSS attempt",
+                "description_html": "<p>safe</p><script>alert('xss')</script>",
+            },
+            format="json",
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        issue = Issue.objects.get(pk=response.json()["state_after"]["id"])
+        assert "<script>" not in (issue.description_html or "")
+
 
 @pytest.mark.contract
 class TestBulkUpdateWorkItemsOperation:

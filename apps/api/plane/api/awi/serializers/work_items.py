@@ -36,6 +36,23 @@ class CreateWorkItemInputSerializer(serializers.Serializer):
     start_date = serializers.DateField(required=False, allow_null=True)
     target_date = serializers.DateField(required=False, allow_null=True)
 
+    def validate_description_html(self, value):
+        if not value:
+            return value
+        from lxml import html
+        from plane.utils.content_validator import validate_html_content
+
+        try:
+            parsed = html.fromstring(value)
+            value = html.tostring(parsed, encoding="unicode")
+        except Exception:
+            raise serializers.ValidationError("Invalid HTML")
+
+        is_valid, error_msg, sanitized = validate_html_content(value)
+        if not is_valid:
+            raise serializers.ValidationError("HTML content is not valid")
+        return sanitized if sanitized is not None else value
+
     def validate(self, data):
         start = data.get("start_date")
         target = data.get("target_date")
